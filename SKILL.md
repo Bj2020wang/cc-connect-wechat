@@ -2,9 +2,12 @@
 name: cc-connect-wechat
 description: |
   One-click install: connect personal WeChat (个人微信) to Claude Code via cc-connect,
-  with CC Switch for model/provider management. Triggers on: 微信接入Claude、cc-connect安装、
+  with CC Switch for model/provider management. Also covers runtime best practices:
+  ilink quota saving, long-report delivery via GitHub Pages link (short WeChat summary),
+  cron job rules, and /new session reset. Triggers on: 微信接入Claude、cc-connect安装、
   cc-connect setup、个人微信连AI、微信机器人Claude、connect wechat to claude code、
-  one-click cc-connect install、AI编程微信助手
+  one-click cc-connect install、AI编程微信助手、ilink额度、省额度、长报告、对方正在输入、
+  cc-connect卡顿、清理会话、/new、定时任务卡住
 ---
 
 # cc-connect-wechat: One-Click Install
@@ -117,25 +120,62 @@ Done.
 3. Restart the service: `net stop cc-connect; net start cc-connect`
 4. New model is now active — send a WeChat message to confirm
 
+## Post-Install: Runtime Best Practices (IMPORTANT for daily use)
+
+Installing is only half the job. Personal WeChat (ilink) has a **server-side outbound
+quota** — long replies sent as many WeChat messages burn it fast and cause
+"对方正在输入" (stuck). All verified fixes are in `references/quota_and_sessions.md`.
+Read it when the user reports quota issues, stuck replies, long reports, cron problems,
+or asks how to keep multi-turn chat cheap.
+
+Quick summary of the three layers:
+
+1. **config.toml** — enable outbound rate limit + `mode = "compact"`
+   (see `references/config_template.toml`).
+2. **Project `CLAUDE.md`** — add WeChat reply rules: short (<=800 chars) direct;
+   long reports (>800 chars) MUST go to a public link instead of WeChat long text.
+3. **Long-report delivery** — save full report as local Markdown, then run
+   `python scripts/publish_report.py <report.md>` to publish to GitHub Pages;
+   WeChat gets only ONE message, <=200 chars: date + 3 conclusions + one public URL.
+
+Cron jobs: add the same "one short summary + link" rule to every prompt, use
+`session_mode = "new_per_run"`, and ALWAYS edit with `cc-connect cron edit`
+(editing `jobs.json` directly gets overwritten by the service). Delete heavy
+multi-step monitoring jobs — they tend to hang with no output.
+
+Session management: cc-connect keeps ONE long-lived session per chat window and
+never auto-cleans it. **`CLAUDE.md` only loads when a session is created**, so
+after editing CLAUDE.md, restarting the service is NOT enough — the user must send
+`/new` in WeChat (returns "✅ 新会话已创建", creates `s2`, clears `s1` history,
+reloads CLAUDE.md). Recommend "一题一清": send `/new` after finishing each topic.
+Other commands: `/list`, `/switch <id>`, `/current`, `/history [n]`.
+
 ## Management Commands
 
 ```powershell
-# Service status
-Get-Service cc-connect
+# Service status (NSSM is preferred; some environments block sc.exe)
+& "C:\Program Files\nssm\nssm.exe" status cc-connect
 
-# Restart (after changing model in CC Switch)
-net stop cc-connect; net start cc-connect
+# Restart (after changing model in CC Switch or editing config.toml)
+& "C:\Program Files\nssm\nssm.exe" restart cc-connect
 
 # View logs
 Get-Content "$env:USERPROFILE\.cc-connect\service-stderr.log" -Tail 50
+
+# Scheduled tasks / sessions
+& "C:\Program Files\cc-connect\cc-connect.exe" cron list
+& "C:\Program Files\cc-connect\cc-connect.exe" sessions list
 
 # Re-run WeChat setup (re-bind different WeChat account)
 & "C:\Program Files\cc-connect\cc-connect.exe" weixin setup
 ```
 
+WeChat-side chat commands (sent by the user in the chat, not PowerShell):
+`/new` new session, `/list` sessions, `/switch <id>`, `/current`, `/history [n]`.
+
 ## Troubleshooting
 
-See `references/troubleshooting.md` for solutions to all known issues:
+**Install-time issues** — see `references/troubleshooting.md`:
 - RDP: CC Switch window blank/white
 - Service stuck on Paused
 - WeChat shows "暂无法连接"
@@ -144,14 +184,28 @@ See `references/troubleshooting.md` for solutions to all known issues:
 - NSSM download failures
 - PowerShell path quoting errors
 
+**Runtime issues** — see `references/quota_and_sessions.md`:
+- ilink quota exhausted / `ret=-2` / WeChat stuck on "对方正在输入"
+- Long replies burning quota → short summary + public link
+- CLAUDE.md changes not taking effect (need `/new`, not just service restart)
+- Cron prompt changes overwritten; heavy cron job hanging
+- Session bloat, GitHub Pages link 404, Chinese filename encoding
+
 ## Files
 
 ```
 cc-connect-wechat/
-├── SKILL.md                          # This file
+├── SKILL.md                          # This file (install + runtime overview)
 ├── scripts/
-│   └── install_all.ps1               # ONE-CLICK installer (does everything)
+│   ├── install_all.ps1               # ONE-CLICK installer (does everything)
+│   ├── setup_ccconnect_service.ps1   # NSSM service registration
+│   ├── download_cc_connect.py        # Latest-version downloader
+│   └── publish_report.py             # MD -> GitHub Pages HTML, prints public URL
 └── references/
-    ├── troubleshooting.md            # All known issues + fixes
-    └── config_template.toml          # Reference config (for manual editing)
+    ├── troubleshooting.md            # Install-time issues + fixes
+    ├── config_template.toml          # Reference config incl. quota-saving settings
+    └── quota_and_sessions.md         # Quota / long-report / cron / session management
 ```
+
+**Security:** `scripts/.github_token` must never be committed (see `.gitignore`).
+The GitHub upload helper filters out token/backup files automatically.
