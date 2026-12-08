@@ -261,3 +261,78 @@ path. Without `&`, PowerShell interprets the quoted string as a string literal, 
 # Right:
 & "C:\path\to\python.exe" "C:\path\to\script.py"
 ```
+
+---
+
+# Runtime Issues (after successful install)
+
+These are covered in detail in **`quota_and_sessions.md`**. Quick pointers:
+
+## WeChat Stuck on "对方正在输入" / Quota Exhausted
+
+**Symptom:** Bot shows typing indicator for a long time, no reply, or send fails with
+`ret=-2 prepare failed`.
+
+**Cause:** ilink has a **server-side outbound quota** — only bot-to-user messages consume
+it, charged by message count + length. A long report split into 10+ WeChat messages burns
+it quickly. Dense bursts also trigger a ~1 hour cooldown. **Client side cannot bypass it.**
+
+**Fix (three layers):**
+1. `config.toml`: enable `[outgoing_rate_limit.platforms.weixin]` (0.5/s, burst 1) and
+   `[display] mode = "compact"` with thinking/tool/footer messages off.
+2. Project `CLAUDE.md`: short replies (<=800 chars) direct; long reports must NOT be sent
+   as WeChat long text.
+3. Long reports: save local Markdown → `python scripts/publish_report.py <report.md>` →
+   GitHub Pages URL → WeChat gets ONE <=200-char summary + one link.
+
+If quota is truly exhausted: re-scan QR with `weixin new --project <name> ...`, and the
+user MUST send one WeChat message afterwards to bind `context_token`. QR codes expire in
+~5 minutes — scan immediately, otherwise "网络错误".
+
+## CLAUDE.md / Config Changes Not Taking Effect
+
+**Symptom:** Edited CLAUDE.md (or switched model), restarted the service, but WeChat still
+replies with long full reports / old behavior.
+
+**Cause:** cc-connect keeps one long-lived session per chat window. `CLAUDE.md` loads only
+when a session is **created**; restarting the service does not refresh existing sessions.
+
+**Fix:** Send `/new` in WeChat → "✅ 新会话已创建" → new session (`s2`) becomes active,
+old `s1` history is cleared, and the latest CLAUDE.md is loaded.
+Check with `cc-connect sessions list` and `cc-connect sessions show 1 -n 5`.
+
+Fallback (if `/new` unavailable): stop service FIRST → backup `~/.cc-connect/sessions/`
+→ replace with empty dir → start service. Never edit session files while the service runs.
+
+## Cron Prompt Changes Being Reverted
+
+**Symptom:** Edited `crons/jobs.json` directly; after a service restart the old prompt is back.
+
+**Cause:** The service holds cron config in memory and writes it back on shutdown/restart.
+
+**Fix:** Always use `cc-connect cron edit` (or `cron add` / `cron del`). Verify with
+`cc-connect cron info <id> prompt`.
+
+## Heavy Cron Job Hangs With No Output
+
+**Symptom:** Job runs 60+ minutes, session has only 1 user message, no report file,
+`claude.exe` CPU near zero.
+
+**Cause:** Complex multi-step research jobs hang waiting on API/tool calls.
+
+**Fix:** Kill only the zombie `claude.exe` PID (`taskkill /PID <n> /F`), not the whole
+service. Prefer deleting heavy jobs (`cc-connect cron del <id>`) and keeping lightweight
+ones. Light jobs finish reliably in ~3-6 minutes.
+
+## Report Link Returns 404 / Chinese Filename Fails
+
+**Fix:** GitHub Pages needs ~1 minute to build — wait and retry. Chinese report names
+must be URL-encoded (`urllib.parse.quote`) both in the API path and the returned public
+link, otherwise GitHub returns 404. See `scripts/publish_report.py` for a working version.
+
+## Service Commands Blocked by Security Policy
+
+**Symptom:** `sc.exe` / `wmic.exe` refused by a program blacklist.
+
+**Fix:** Do NOT attempt workarounds. Use NSSM directly:
+`& "C:\Program Files\nssm\nssm.exe" status|start|stop|restart cc-connect`.
