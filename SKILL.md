@@ -132,8 +132,13 @@ Quick summary of the three layers:
 
 1. **config.toml** — enable outbound rate limit + `mode = "compact"`
    (see `references/config_template.toml`).
-2. **Project `CLAUDE.md`** — add WeChat reply rules: short (<=800 chars) direct;
-   long reports (>800 chars) MUST go to a public link instead of WeChat long text.
+2. **Project `CLAUDE.md`** — add WeChat reply rules. CRITICAL: classify by **request
+   type**, NOT by estimated length. Research requests (company/entity lookup, financials,
+   due diligence, policy digest, project monitoring, "full report / details / expand")
+   MUST go to a public link regardless of how short the answer could be compressed.
+   Explicitly forbid "compressing a full report into <=800 chars to dodge the rule" —
+   a real case showed the model did exactly that (622 chars, no report, no link).
+   Only genuine small talk / simple factual Q&A / status checks go direct.
 3. **Long-report delivery** — save full report as local Markdown, then run
    `python scripts/publish_report.py <report.md>` to publish to GitHub Pages;
    WeChat gets only ONE message, <=200 chars: date + 3 conclusions + one public URL.
