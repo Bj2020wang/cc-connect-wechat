@@ -12,6 +12,22 @@
 [log]
 level = "info"
 
+# --- 省额度关键配置（个人微信 ilink 必开）---
+# 出站限速：避免短时连发触发 ret=-2 熔断（惩罚期约 1 小时）
+[outgoing_rate_limit.platforms.weixin]
+max_per_second = 0.5
+burst = 1
+
+# 隐藏思考/工具进度/页脚，减少微信下行消息条数
+[display]
+mode = "compact"
+thinking_messages = false
+tool_messages = false
+reply_footer = false
+show_context_indicator = false
+
+# 详见 references/quota_and_sessions.md
+
 [[projects]]
 name = "my-project"
 
