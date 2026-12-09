@@ -2,7 +2,8 @@
 name: cc-connect-wechat
 description: |
   One-click install: connect personal WeChat (个人微信) to Claude Code via cc-connect,
-  with CC Switch for model/provider management. Also covers runtime best practices:
+  with DeepSeek configured directly in ~/.claude/settings.json (no CC Switch needed).
+  Also covers runtime best practices:
   ilink quota saving, long-report delivery via GitHub Pages link (short WeChat summary),
   cron job rules, and /new session reset. Triggers on: 微信接入Claude、cc-connect安装、
   cc-connect setup、个人微信连AI、微信机器人Claude、connect wechat to claude code、
@@ -13,9 +14,13 @@ description: |
 # cc-connect-wechat: One-Click Install
 
 Connect personal WeChat to Claude Code. The recommended installer sets up
-everything automatically: Node.js, Claude Code, CC Switch, DeepSeek, cc-connect,
-QR binding, and a background scheduled task. The only manual action is scanning
-the QR code with your phone.
+everything automatically: Node.js, Claude Code, DeepSeek (written directly to
+`~/.claude/settings.json`), cc-connect, QR binding, and a background scheduled
+task. The only manual action is scanning the QR code with your phone.
+
+CC Switch is deliberately NOT installed — it is only a model-switching GUI and
+its silent MSI install frequently fails under RDP. Claude Code reads the
+settings.json directly, so DeepSeek works without it.
 
 ## Agent Instructions (Read First)
 
@@ -42,13 +47,13 @@ When this skill is triggered, follow these steps IN ORDER:
    ```
 
 4. **Explain what will happen next:**
-   - Installs Node.js LTS if missing, Claude Code, CC Switch, and cc-connect
+   - Installs Node.js LTS if missing, Claude Code, and cc-connect (no CC Switch)
    - Prompts for the DeepSeek key using hidden input (never printed or hard-coded)
-   - Writes `~/.claude/settings.json` and syncs the CC Switch provider when Python is available
+   - Writes DeepSeek config directly to `~/.claude/settings.json`
    - Generates `config.toml` with yolo permissions, compact rendering, and rate limits
    - Runs `cc-connect weixin setup --qr-image ...` and **opens the QR PNG automatically**
    - Installs the cc-connect daemon (Windows Task Scheduler) and verifies status
-   - Opens CC Switch and prints management commands
+   - Prints management commands
 
 5. **Stay available for troubleshooting.** If the user reports errors,
    check `references/troubleshooting.md` for solutions.
@@ -59,9 +64,10 @@ Administrator elevation and may trigger UAC, which the built-in shell cannot sho
 ## What Gets Installed
 
 ```
-WeChat (your phone)  →  cc-connect (Windows service)  →  Claude Code  ←  CC Switch (model picker)
+WeChat (your phone)  →  cc-connect (Windows service)  →  Claude Code
                           ^                                ^
                           |___ forwards messages __________|
+                                       DeepSeek configured via ~/.claude/settings.json
                                        service auto-starts on boot,
                                        survives RDP disconnect,
                                        auto-restarts on crash
@@ -75,14 +81,13 @@ The recommended script `scripts/install_wechat_assistant.ps1` handles:
 - Admin self-elevation via UAC (or run in an Administrator window)
 - Node.js LTS install if missing (winget, then MSI fallback)
 - Claude Code install via npm (official registry, then npmmirror fallback)
-- CC Switch silent MSI install + RDP WebView2 GPU fix
 - Secure DeepSeek key input (environment variable or hidden prompt)
-- Claude Code settings write + optional CC Switch SQLite provider sync
+- Claude Code settings write directly to `~/.claude/settings.json` (no CC Switch, no SQLite)
 - cc-connect latest Windows release download and PATH setup
 - `config.toml` generation with `mode = "yolo"`, compact display, and rate limit
 - WeChat QR binding with automatic PNG opening
 - cc-connect daemon install (Windows Task Scheduler) + status check
-- CC Switch launch and management command summary
+- Management command summary
 
 The script is idempotent: re-running it preserves an existing WeChat token and
 settings unless you pass `-Rebind`.
@@ -92,8 +97,7 @@ settings unless you pass `-Rebind`.
 **A — DeepSeek API Key:**
 - The script prompts with hidden input; the key is never echoed or written to the script
 - Alternatively set the `DEEPSEEK_API_KEY` environment variable before running
-- The key is written to `~/.claude/settings.json` and (if Python is available)
-  synced into CC Switch's provider database
+- The key is written directly to `~/.claude/settings.json`, which Claude Code reads natively
 
 **B — WeChat QR scan:**
 - The script runs `cc-connect weixin setup --qr-image <Desktop>\wechat-qr.png --set-allow-from-empty`
@@ -108,7 +112,7 @@ message to test. In WeChat, use `/new` to start a fresh topic.
 
 Legacy installer `scripts/install_all.ps1` is still available for NSSM-based
 deployments, but it requires Claude Code to be pre-installed and the API key to
-be entered manually in CC Switch.
+be configured manually.
 
 ## What the User Needs Before Starting
 
@@ -123,10 +127,15 @@ be entered manually in CC Switch.
 
 ## Post-Install: Changing AI Model
 
-1. Open CC Switch from desktop shortcut
-2. Switch to a different provider (or add a new one)
-3. Restart the service: `net stop cc-connect; net start cc-connect`
-4. New model is now active — send a WeChat message to confirm
+No CC Switch needed. Pick one:
+
+1. **Re-run the installer with a new model** (recommended):
+   `.\install_wechat_assistant.ps1 -Model deepseek-v4-flash`
+   This rewrites `~/.claude/settings.json` for Claude Code only.
+2. **Edit directly**: open `~/.claude/settings.json` and change the `env.*MODEL`
+   values plus `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN`.
+3. Restart the daemon to reload: `cc-connect daemon restart`
+   Then send a WeChat message to confirm.
 
 ## Post-Install: Runtime Best Practices (IMPORTANT for daily use)
 
@@ -173,7 +182,7 @@ Other commands: `/list`, `/switch <id>`, `/current`, `/history [n]`.
 # Service status (NSSM is preferred; some environments block sc.exe)
 & "C:\Program Files\nssm\nssm.exe" status cc-connect
 
-# Restart (after changing model in CC Switch or editing config.toml)
+# Restart (after editing ~/.claude/settings.json or config.toml)
 & "C:\Program Files\nssm\nssm.exe" restart cc-connect
 
 # View logs
@@ -193,11 +202,10 @@ WeChat-side chat commands (sent by the user in the chat, not PowerShell):
 ## Troubleshooting
 
 **Install-time issues** — see `references/troubleshooting.md`:
-- RDP: CC Switch window blank/white
 - Service stuck on Paused
 - WeChat shows "暂无法连接"
 - WeChat shows "启动AGENT会话失败"
-- Model doesn't change after switching in CC Switch
+- Model doesn't change after editing settings.json
 - NSSM download failures
 - PowerShell path quoting errors
 
