@@ -3,11 +3,14 @@
 # ==============================================================================
 # Installs and configures:
 #   - Node.js LTS (if missing)
-#   - Claude Code
-#   - CC Switch (model/provider manager)
-#   - DeepSeek provider (key entered securely at runtime)
+#   - Claude Code + DeepSeek provider (key entered securely at runtime)
 #   - cc-connect (WeChat iLink bridge)
 #   - Windows scheduled task via cc-connect daemon
+#
+# NOTE: CC Switch is intentionally NOT installed. It is only a model-switching GUI;
+#       DeepSeek is configured directly via ~/.claude/settings.json, which Claude Code
+#       reads natively. Skipping it avoids the RDP/WebView2 white-screen install failures.
+#       To change model later: re-run with -Model <name>, or edit ~/.claude/settings.json.
 #
 # Usage:
 #   Right-click PowerShell -> Run as Administrator (script can self-elevate)
@@ -16,7 +19,7 @@
 #
 # Optional:
 #   .\install_wechat_assistant.ps1 -Model deepseek-v4-flash
-#   .\install_wechat_assistant.ps1 -SkipCCSwitch -SkipDaemon
+#   .\install_wechat_assistant.ps1 -SkipDaemon
 #   .\install_wechat_assistant.ps1 -Rebind
 #
 # The DeepSeek key is NEVER hard-coded or printed. Supply it via:
@@ -28,9 +31,10 @@
 [CmdletBinding()]
 param(
     [string]$Model = "deepseek-v4-flash",
-    [switch]$SkipCCSwitch,
     [switch]$SkipDaemon,
-    [switch]$Rebind
+    [switch]$Rebind,
+    # Deprecated no-op, kept for backward compatibility with older command examples.
+    [switch]$SkipCCSwitch
 )
 
 $ErrorActionPreference = "Stop"
@@ -41,7 +45,7 @@ $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 # Helpers
 # ------------------------------------------------------------------------------
 function Write-Step([int]$Num, [string]$Message) {
-    Write-Host "`n[$Num/9] $Message" -ForegroundColor Cyan
+    Write-Host "`n[$Num/7] $Message" -ForegroundColor Cyan
 }
 function Write-OK([string]$Message) {
     Write-Host "  [OK] $Message" -ForegroundColor Green
@@ -169,32 +173,6 @@ function Install-ClaudeCode {
     Write-OK ("Claude Code installed: " + (& claude --version 2>&1))
 }
 
-function Install-CCSwitch {
-    $exe = Join-Path $env:LOCALAPPDATA "Programs\CC Switch\cc-switch.exe"
-    if (Test-Path $exe) {
-        Write-OK "CC Switch already installed."
-        return $exe
-    }
-
-    Write-Info "Fetching latest CC Switch release..."
-    $release = Get-GitHubLatestRelease -Repository "farion1231/cc-switch"
-    $asset = $release.assets | Where-Object { $_.name -match "\.msi$" -and $_.name -match "Windows" } | Select-Object -First 1
-    if (!$asset) { $asset = $release.assets | Where-Object { $_.name -match "\.msi$" } | Select-Object -First 1 }
-    if (!$asset) { throw "No Windows MSI asset found in CC Switch release $($release.tag_name)." }
-
-    $msiPath = Join-Path $env:TEMP $asset.name
-    Write-Info "Downloading CC Switch $($release.tag_name)..."
-    Download-File -Url $asset.browser_download_url -Destination $msiPath
-    Write-Info "Installing CC Switch silently..."
-    $process = Start-Process -FilePath "msiexec.exe" -ArgumentList "/i `"$msiPath`" /quiet /norestart" -Wait -PassThru
-    Remove-Item $msiPath -Force -ErrorAction SilentlyContinue
-
-    if (!(Test-Path $exe)) { throw "CC Switch installation failed. Download manually: https://github.com/farion1231/cc-switch/releases" }
-    [Environment]::SetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disable-gpu", "User")
-    Write-OK "CC Switch installed."
-    return $exe
-}
-
 function Read-DeepSeekKey {
     if ($env:DEEPSEEK_API_KEY) {
         Write-OK "Using DEEPSEEK_API_KEY from environment."
@@ -274,92 +252,6 @@ function Set-ClaudeSettings {
     $json = $config | ConvertTo-Json -Depth 100
     [IO.File]::WriteAllText($path, $json, $script:Utf8NoBom)
     Write-OK "Claude Code configured for DeepSeek ($ModelName)."
-}
-
-function Sync-CCSwitchProvider {
-    param(
-        [Parameter(Mandatory = $true)][string]$Key,
-        [Parameter(Mandatory = $true)][string]$ModelName
-    )
-
-    $python = Get-Command python -ErrorAction SilentlyContinue
-    if (!$python) {
-        Write-Warn "Python not found; skipping optional CC Switch database sync."
-        Write-Warn "DeepSeek is already active in Claude Code. You can add it manually in CC Switch later."
-        return
-    }
-
-    $db = Join-Path $env:USERPROFILE ".cc-switch\cc-switch.db"
-    if (!(Test-Path $db)) {
-        Write-Warn "CC Switch database not created yet; skipping optional database sync."
-        return
-    }
-
-    Write-Info "Syncing DeepSeek provider into CC Switch..."
-    Get-Process -Name "cc-switch" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Seconds 1
-    $backup = "$db.bak-installer-" + (Get-Date -Format "yyyyMMdd-HHmmss")
-    Copy-Item $db $backup -Force
-
-    $pyPath = Join-Path $env:TEMP "cc_switch_sync_$([guid]::NewGuid().ToString('N')).py"
-    $pyCode = @'
-import json, os, sqlite3, sys, time, uuid
-from pathlib import Path
-
-key = os.environ["CC_SWITCH_DEEPSEEK_KEY"]
-model = os.environ["CC_SWITCH_MODEL"]
-db = Path.home() / ".cc-switch" / "cc-switch.db"
-settings = {
-    "env": {
-        "ANTHROPIC_AUTH_TOKEN": key,
-        "ANTHROPIC_BASE_URL": "https://api.deepseek.com/anthropic",
-        "ANTHROPIC_DEFAULT_HAIKU_MODEL": model,
-        "ANTHROPIC_DEFAULT_OPUS_MODEL": model,
-        "ANTHROPIC_DEFAULT_SONNET_MODEL": model,
-        "ANTHROPIC_MODEL": model,
-    },
-    "includeCoAuthoredBy": False,
-}
-meta = json.dumps({"commonConfigEnabled": True, "endpointAutoSelect": True, "apiFormat": "anthropic"})
-payload = json.dumps(settings, ensure_ascii=False)
-conn = sqlite3.connect(str(db))
-cur = conn.cursor()
-try:
-    cur.execute("SELECT id FROM providers WHERE app_type='claude' AND name='DeepSeek' LIMIT 1")
-    row = cur.fetchone()
-    if row:
-        provider_id = row[0]
-        cur.execute("UPDATE providers SET settings_config=?, meta=?, is_current=1, website_url=?, category=? WHERE id=?",
-                    (payload, meta, "https://platform.deepseek.com", "cn_official", provider_id))
-    else:
-        provider_id = str(uuid.uuid4())
-        cur.execute("""INSERT INTO providers
-            (id, app_type, name, settings_config, website_url, category, created_at, notes, icon, icon_color, meta, is_current, in_failover_queue)
-            VALUES (?, 'claude', 'DeepSeek', ?, 'https://platform.deepseek.com', 'cn_official', ?, 'Auto-configured by one-click installer', 'deepseek', '#1E88E5', ?, 1, 0)""",
-            (provider_id, payload, int(time.time() * 1000), meta))
-    cur.execute("UPDATE providers SET is_current=0 WHERE app_type='claude' AND id<>?", (provider_id,))
-    conn.commit()
-    print("CC_SWITCH_SYNC_OK")
-except Exception as exc:
-    conn.rollback()
-    print("CC_SWITCH_SYNC_SKIPPED:" + type(exc).__name__, file=sys.stderr)
-    sys.exit(2)
-finally:
-    conn.close()
-'@
-    [IO.File]::WriteAllText($pyPath, $pyCode, $script:Utf8NoBom)
-
-    $env:CC_SWITCH_DEEPSEEK_KEY = $Key
-    $env:CC_SWITCH_MODEL = $ModelName
-    try {
-        & $python.Source $pyPath
-        if ($LASTEXITCODE -eq 0) { Write-OK "CC Switch provider synced." }
-        else { Write-Warn "CC Switch sync skipped (schema mismatch or lock). DeepSeek still works via settings.json." }
-    } finally {
-        Remove-Item Env:\CC_SWITCH_DEEPSEEK_KEY -ErrorAction SilentlyContinue
-        Remove-Item Env:\CC_SWITCH_MODEL -ErrorAction SilentlyContinue
-        Remove-Item $pyPath -Force -ErrorAction SilentlyContinue
-    }
 }
 
 function Install-CCConnect {
@@ -562,45 +454,24 @@ try {
     Write-Step 2 "Installing Claude Code..."
     Install-ClaudeCode
 
-    $ccSwitchExe = $null
-    if (!$SkipCCSwitch) {
-        Write-Step 3 "Installing CC Switch..."
-        $ccSwitchExe = Install-CCSwitch
-        # Launch once so CC Switch creates its database, then close it.
-        if (Test-Path $ccSwitchExe) {
-            Start-Process $ccSwitchExe
-            Start-Sleep -Seconds 5
-            Get-Process -Name "cc-switch" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-        }
-    } else {
-        Write-Step 3 "Skipping CC Switch (-SkipCCSwitch)."
-    }
-
-    Write-Step 4 "Configuring DeepSeek..."
+    Write-Step 3 "Configuring DeepSeek..."
     $key = Read-DeepSeekKey
     Set-ClaudeSettings -Key $key -ModelName $Model
-    if (!$SkipCCSwitch) { Sync-CCSwitchProvider -Key $key -ModelName $Model }
 
-    Write-Step 5 "Installing cc-connect..."
+    Write-Step 4 "Installing cc-connect..."
     $ccExe = Install-CCConnect
 
-    Write-Step 6 "Generating configuration..."
+    Write-Step 5 "Generating configuration..."
     $configPath = New-CCConnectConfig -CCExe $ccExe -ModelName $Model
 
-    Write-Step 7 "Binding WeChat (QR scan)..."
+    Write-Step 6 "Binding WeChat (QR scan)..."
     Invoke-WeChatBinding -CCExe $ccExe -ConfigPath $configPath
 
     if (!$SkipDaemon) {
-        Write-Step 8 "Installing background daemon..."
+        Write-Step 7 "Installing background daemon..."
         Install-Daemon -CCExe $ccExe -ConfigPath $configPath
     } else {
-        Write-Step 8 "Skipping daemon (-SkipDaemon)."
-    }
-
-    Write-Step 9 "Finalizing..."
-    if (!$SkipCCSwitch -and $ccSwitchExe -and (Test-Path $ccSwitchExe)) {
-        Start-Process $ccSwitchExe
-        Write-OK "CC Switch opened."
+        Write-Step 7 "Skipping daemon (-SkipDaemon)."
     }
 
     Write-Host "`n============================================================" -ForegroundColor Magenta
@@ -609,7 +480,6 @@ try {
     Write-Host ""
     Write-Host "Installed:" -ForegroundColor White
     Write-Host "  - Claude Code + DeepSeek ($Model)"
-    if (!$SkipCCSwitch) { Write-Host "  - CC Switch: $ccSwitchExe" }
     Write-Host "  - cc-connect: $ccExe"
     Write-Host "  - Config: $configPath"
     if (!$SkipDaemon) { Write-Host "  - Background: Windows Task Scheduler (cc-connect daemon)" }
