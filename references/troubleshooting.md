@@ -1,5 +1,12 @@
 # cc-connect Troubleshooting Guide
 
+> **Note:** Sections mentioning CC Switch (GUI blank in RDP, provider sync, model not
+> switching after CC Switch change, provider list empty) apply only to the legacy
+> `install_all.ps1` flow or manual CC Switch installs. The recommended
+> `install_wechat_assistant.ps1` does NOT install CC Switch — DeepSeek is configured
+> directly in `~/.claude/settings.json`. For those installs, change models via
+> `-Model <name>` or by editing settings.json, then `cc-connect daemon restart`.
+
 ## Service Status is "Paused"
 
 **Symptom:** `Get-Service cc-connect` shows `Paused` status. Service stderr log shows
