@@ -130,7 +130,11 @@ or asks how to keep multi-turn chat cheap.
 
 Quick summary of the three layers:
 
-1. **config.toml** — enable outbound rate limit + `mode = "compact"`
+1. **config.toml** — enable outbound rate limit + `mode = "compact"`, and set
+   `[projects.agent.options].mode = "yolo"` so unattended cron jobs never stall on
+   permission prompts (also set `~/.claude/settings.json` ->
+   `permissions.defaultMode = "bypassPermissions"` with a deny list. Single-user
+   private machines only — see `references/quota_and_sessions.md` section 8).
    (see `references/config_template.toml`).
 2. **Project `CLAUDE.md`** — add WeChat reply rules. CRITICAL: classify by **request
    type**, NOT by estimated length. Research requests (company/entity lookup, financials,
