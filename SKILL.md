@@ -12,23 +12,24 @@ description: |
 
 # cc-connect-wechat: One-Click Install
 
-Connect personal WeChat to Claude Code. One script does everything except
-two things you must do manually (scan QR + fill API Key).
+Connect personal WeChat to Claude Code. The recommended installer sets up
+everything automatically: Node.js, Claude Code, CC Switch, DeepSeek, cc-connect,
+QR binding, and a background scheduled task. The only manual action is scanning
+the QR code with your phone.
 
 ## Agent Instructions (Read First)
 
 When this skill is triggered, follow these steps IN ORDER:
 
-1. **Check prerequisites** — Ask the user if they have:
-   - Claude Code installed (`npm install -g @anthropic-ai/claude-code`)
-   - Node.js 18+ installed
-   - An API Key ready (DeepSeek recommended: https://platform.deepseek.com/)
-   - Phone with WeChat installed
-   If any are missing, guide them to install first.
+1. **Check prerequisites** — the user needs:
+   - Windows 10/11 or Windows Server with Administrator access
+   - A DeepSeek API Key (https://platform.deepseek.com/)
+   - A phone with WeChat installed
+   - Internet access to GitHub, nodejs.org/npm, and api.deepseek.com
 
 2. **Tell the user to open an Administrator PowerShell window.**
-   WorkBuddy's built-in PowerShell may NOT have admin rights, so the user must
-   open one themselves. Give them these EXACT instructions:
+   The installer can self-elevate via UAC, but a normal Administrator window is
+   the most reliable (WorkBuddy's built-in shell may block UAC).
 
    > Right-click Start menu → "Windows PowerShell (Admin)" or "Terminal (Admin)"
    > Click "Yes" on the UAC prompt
@@ -37,20 +38,23 @@ When this skill is triggered, follow these steps IN ORDER:
 
    ```powershell
    Set-ExecutionPolicy Bypass -Scope Process -Force
-   & "$env:USERPROFILE\.workbuddy\skills\cc-connect-wechat\scripts\install_all.ps1"
+   & "$env:USERPROFILE\.workbuddy\skills\cc-connect-wechat\scripts\install_wechat_assistant.ps1"
    ```
 
 4. **Explain what will happen next:**
-   - Script runs automatically for ~2-3 minutes (downloads + installs everything)
-   - It will PAUSE and show a QR code → user scans with phone WeChat
-   - It will PAUSE again → CC Switch opens, user fills in API Key
-   - Then it finishes and starts the service
+   - Installs Node.js LTS if missing, Claude Code, CC Switch, and cc-connect
+   - Prompts for the DeepSeek key using hidden input (never printed or hard-coded)
+   - Writes `~/.claude/settings.json` and syncs the CC Switch provider when Python is available
+   - Generates `config.toml` with yolo permissions, compact rendering, and rate limits
+   - Runs `cc-connect weixin setup --qr-image ...` and **opens the QR PNG automatically**
+   - Installs the cc-connect daemon (Windows Task Scheduler) and verifies status
+   - Opens CC Switch and prints management commands
 
 5. **Stay available for troubleshooting.** If the user reports errors,
    check `references/troubleshooting.md` for solutions.
 
-DO NOT try to run install_all.ps1 from WorkBuddy's built-in PowerShell —
-it requires Administrator elevation and will fail without it.
+DO NOT run the installer from WorkBuddy's built-in PowerShell — it requires
+Administrator elevation and may trigger UAC, which the built-in shell cannot show.
 
 ## What Gets Installed
 
@@ -65,42 +69,46 @@ WeChat (your phone)  →  cc-connect (Windows service)  →  Claude Code  ←  C
 
 ## The 3-Step Flow
 
-### Step 1: Run the installer (automatic, ~2-3 min)
+### Step 1: Run the installer (automatic, ~3-5 min)
 
-The script `scripts/install_all.ps1` handles:
-- Prerequisites check (Claude Code, Node.js, admin rights)
-- Download + silent install CC Switch (MSI)
-- Download + install cc-connect (latest from GitHub)
-- Generate config.toml with correct Windows paths
-- Download NSSM + register cc-connect as Windows service
-- Inject PATH environment (so service can find `claude`)
-- Start service + verify
+The recommended script `scripts/install_wechat_assistant.ps1` handles:
+- Admin self-elevation via UAC (or run in an Administrator window)
+- Node.js LTS install if missing (winget, then MSI fallback)
+- Claude Code install via npm (official registry, then npmmirror fallback)
+- CC Switch silent MSI install + RDP WebView2 GPU fix
+- Secure DeepSeek key input (environment variable or hidden prompt)
+- Claude Code settings write + optional CC Switch SQLite provider sync
+- cc-connect latest Windows release download and PATH setup
+- `config.toml` generation with `mode = "yolo"`, compact display, and rate limit
+- WeChat QR binding with automatic PNG opening
+- cc-connect daemon install (Windows Task Scheduler) + status check
+- CC Switch launch and management command summary
 
-**Must be run in an Administrator PowerShell window** (see Agent Instructions above).
+The script is idempotent: re-running it preserves an existing WeChat token and
+settings unless you pass `-Rebind`.
 
-The script pauses at two points and asks the user to do something — see below.
+### Step 2: Enter key + scan QR (the only manual actions)
 
-### Step 2: Scan QR + Configure API Key (manual, ~2 min)
+**A — DeepSeek API Key:**
+- The script prompts with hidden input; the key is never echoed or written to the script
+- Alternatively set the `DEEPSEEK_API_KEY` environment variable before running
+- The key is written to `~/.claude/settings.json` and (if Python is available)
+  synced into CC Switch's provider database
 
-The installer script pauses twice and tells the user exactly what to do:
+**B — WeChat QR scan:**
+- The script runs `cc-connect weixin setup --qr-image <Desktop>\wechat-qr.png --set-allow-from-empty`
+- The PNG opens automatically; scan it with the phone's WeChat
+- The QR is valid for about 5 minutes
+- Token, account ID, and `allow_from` are written automatically; `admin_from` is filled from the scanned user
 
-**Pause A — WeChat QR scan:**
-- A QR code appears in the terminal
-- User scans it with phone WeChat
-- Token auto-writes to config.toml
-- Press Enter to continue
+### Step 3: Verify (automatic + one manual test)
 
-**Pause B — CC Switch API Key:**
-- CC Switch GUI opens automatically
-- User adds a provider (DeepSeek / Anthropic / custom API)
-- User enters API Key
-- User clicks "Enable"
-- Close CC Switch, press Enter to continue
+The script installs the background daemon and prints its status. Send a WeChat
+message to test. In WeChat, use `/new` to start a fresh topic.
 
-### Step 3: Verify (automatic)
-
-Script starts the service and checks status. User sends a WeChat message to test.
-Done.
+Legacy installer `scripts/install_all.ps1` is still available for NSSM-based
+deployments, but it requires Claude Code to be pre-installed and the API key to
+be entered manually in CC Switch.
 
 ## What the User Needs Before Starting
 
@@ -206,7 +214,8 @@ WeChat-side chat commands (sent by the user in the chat, not PowerShell):
 cc-connect-wechat/
 ├── SKILL.md                          # This file (install + runtime overview)
 ├── scripts/
-│   ├── install_all.ps1               # ONE-CLICK installer (does everything)
+│   ├── install_wechat_assistant.ps1   # RECOMMENDED: full auto-install + QR PNG + daemon
+│   ├── install_all.ps1               # Legacy NSSM installer (manual API key step)
 │   ├── setup_ccconnect_service.ps1   # NSSM service registration
 │   ├── download_cc_connect.py        # Latest-version downloader
 │   └── publish_report.py             # MD -> GitHub Pages HTML, prints public URL
@@ -217,4 +226,5 @@ cc-connect-wechat/
 ```
 
 **Security:** `scripts/.github_token` must never be committed (see `.gitignore`).
-The GitHub upload helper filters out token/backup files automatically.
+The recommended installer never hard-codes or prints the DeepSeek key. It uses
+hidden console input or the `DEEPSEEK_API_KEY` environment variable.
