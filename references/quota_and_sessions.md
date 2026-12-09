@@ -181,6 +181,7 @@ cc-connect sessions show 1 -n 5   # 看最近消息是否符合新规范
 
 ## 7. 验收清单（部署后逐条确认）
 
+- [ ] 推荐用 `scripts/install_wechat_assistant.ps1` 部署；脚本可重复运行，二维码 PNG 自动打开，`cc-connect daemon status` 正常
 - [ ] config.toml 已开 `outgoing_rate_limit` 与 `[display] mode = "compact"`
 - [ ] 项目 CLAUDE.md 已写"微信渠道回复规范"（**按请求类型判定，非字数**；含禁止压缩规避条款）与"定时任务微信交付规范"
 - [ ] `scripts/publish_report.py` 可用，`.github_token` 已 gitignore
@@ -237,7 +238,16 @@ mode = "yolo"   # 自动批准所有工具；"default" 会卡住无人值守任�
 
 ### 生效与验证
 
-改完两个文件后**重启服务**：
+改完两个文件后**重启服务**。
+
+新脚本使用 cc-connect 自带 daemon（Windows Task Scheduler）：
+
+```powershell
+cc-connect daemon restart
+cc-connect daemon status
+```
+
+旧 NSSM 部署用：
 
 ```powershell
 & "C:\Program Files\nssm\nssm.exe" restart cc-connect
