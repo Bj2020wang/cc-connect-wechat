@@ -175,6 +175,7 @@ cc-connect sessions show 1 -n 5   # 看最近消息是否符合新规范
 | 定时任务跑 60 分钟无产出 | 重任务挂在 API 等待 | 砍掉重任务或缩短 timeout，杀僵尸 PID |
 | 报告链接刚发布 404 | GitHub Pages 构建延迟约 1 分钟 | 等待后重试，HTTP 200 即正常 |
 | 中文报告名发布失败 | GitHub API 路径未 URL 编码 | `urllib.parse.quote` 编码路径与返回链接 |
+| 定时任务弹权限请求、凌晨卡住无人批准 | config.toml `mode="default"` 且 settings.json 无 permissions | 两层都开自动批准：`mode="yolo"` + `defaultMode="bypassPermissions"`，加 deny 兜底，重启服务（见第 8 节） |
 
 ---
 
@@ -187,3 +188,65 @@ cc-connect sessions show 1 -n 5   # 看最近消息是否符合新规范
 - [ ] 定时任务 prompt 用 `cron edit` 写入，且 `session_mode = "new_per_run"`
 - [ ] 微信发 `/new` 能返回「✅ 新会话已创建」，`sessions list` 出现新会话
 - [ ] 在新会话里问长报告，确认走链接（验证 CLAUDE.md 重新加载）
+- [ ] 权限已设为自动批准（config.toml `mode = "yolo"` + settings.json `defaultMode = "bypassPermissions"`），实测 cron 试运行不再弹权限请求、2 分钟内完成
+
+---
+
+## 8. 权限自动批准（定时任务无人值守的关键）
+
+### 问题
+
+定时任务在凌晨/用户不在手机旁触发时，如果 agent 弹权限请求（如 `Get-ChildItem` 列目录、`python` 跑脚本），**没人批准 → 卡到超时**。历史上 8:03 早报曾弹出权限请求，用户 18 分钟后才看到，任务靠运气自己跑完。
+
+### 根因：两层权限都没开自动批准
+
+权限请求由 Claude Code 弹出、经 cc-connect 转发到微信。要无人值守，**两层都要配**：
+
+| 层 | 文件 | 关键项 |
+|---|---|---|
+| cc-connect | `~/.cc-connect/config.toml` | `[projects.agent.options].mode = "yolo"` |
+| Claude Code | `~/.claude/settings.json` | `permissions.defaultMode = "bypassPermissions"` |
+
+只改一层不够：`config.toml` 的 `mode` 是 cc-connect 传给 agent 的权限模式（优先级高），`settings.json` 是 Claude Code 自己的兜底。
+
+### 配置
+
+`config.toml`（对应第 2 节模板）：
+
+```toml
+[projects.agent.options]
+work_dir = "C:\\Users\\YOUR_USERNAME\\workspaces\\..."
+mode = "yolo"   # 自动批准所有工具；"default" 会卡住无人值守任务
+```
+
+`~/.claude/settings.json`（在原有 env 等字段基础上加 `permissions`，不要覆盖其他键）：
+
+```json
+{
+  "permissions": {
+    "defaultMode": "bypassPermissions",
+    "allow": ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "WebFetch", "WebSearch"],
+    "deny": ["Bash(rm -rf *)", "Bash(sudo *)"]
+  }
+}
+```
+
+- cc-connect 的 `yolo` = 官方文档 `/mode yolo`（Auto-approve all tools），也可用微信 `/mode` 查看可用模式。
+- Claude Code 权限规则语法：`Tool` 或 `Tool(specifier)`；`Bash` 匹配所有 Bash，`Bash(rm -rf *)` 只拦该模式。评估顺序 deny → ask → allow。
+- `bypassPermissions` 会跳过所有权限提示，务必配 `deny` 危险命令兜底。
+
+### 生效与验证
+
+改完两个文件后**重启服务**：
+
+```powershell
+& "C:\Program Files\nssm\nssm.exe" restart cc-connect
+& "C:\Program Files\nssm\nssm.exe" status cc-connect
+```
+
+- `config.toml` 是静态配置，重启会重新加载，**不会**像 `jobs.json` 那样被内存旧配置写回（改完 grep 确认 `mode="yolo"` 仍在）。
+- 验证：触发一次 `cc-connect cron exec <id>` 试运行，观察 `cron info <id> last_run` 变化 + 会话里是否**没有**权限请求、直接产出摘要。实测 2 分钟完成、零弹窗。
+
+### ⚠️ 适用范围
+
+`yolo` / `bypassPermissions` 是"跳过所有权限提示"，**只适合单用户、私人、常开的机器**（如个人 Windows 服务器）。单位共用机器、多人环境、有安全合规要求的场景不要这么配——改用 `default` + 精细 `allow` 白名单，或 `acceptEdits`。
