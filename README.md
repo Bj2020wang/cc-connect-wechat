@@ -10,49 +10,41 @@
 
 - **微信对话 AI** — 用个人微信直接跟 Claude Code 对话，支持代码编写、文件操作、命令执行
 - **后台服务化** — 注册为 Windows 服务，开机自启、RDP 断连不停、崩溃自动重启
-- **一键安装** — 一个脚本完成全部安装，仅需人工扫码 + 填 API Key
+- **一键安装** — 自动装 Node.js、Claude Code、CC Switch、DeepSeek、cc-connect，二维码 PNG 自动打开，仅需人工扫码
+- **安全录入 Key** — DeepSeek Key 通过隐藏输入或环境变量传入，绝不硬编码、不打印
+- **后台服务化** — cc-connect 自带 daemon（Windows Task Scheduler），开机自启、RDP 断连不停
 - **省额度最佳实践** — 个人微信 ilink 出站额度有限，长报告改为「本地 Markdown → GitHub Pages 链接 → 微信只发 1 条 ≤200 字摘要」，报告完整度不打折
 - **会话管理** — `/new` 一题一清，新会话自动重新加载 CLAUDE.md
 - **故障排查手册** — 安装期 + 运行期（额度耗尽、卡住、定时任务、会话残留）全覆盖
 
 ## 前置条件
 
-- Windows 10/11 或 Windows Server
-- [Claude Code](https://docs.anthropic.com/en/docs/claude-code) 已安装（`npm install -g @anthropic-ai/claude-code`）
-- Node.js 18+
+- Windows 10/11 或 Windows Server + Administrator 权限
+- 一个 DeepSeek API Key（https://platform.deepseek.com/）
 - 个人微信（手机端，用于扫码授权）
+- Node.js / Claude Code **无需预装**，一键脚本会自动安装
 
 ## 快速开始
 
-### 方式一：WorkBuddy Skill 安装（推荐）
+### 方式一：一键脚本（推荐）
+
+下载本仓库后，在 **管理员 PowerShell** 中运行：
+
+```powershell
+Set-ExecutionPolicy Bypass -Scope Process -Force
+.\scripts\install_wechat_assistant.ps1
+```
+
+脚本会自动提权、安装全部依赖、提示输入 DeepSeek Key、打开二维码 PNG。
+扫码后自动注册后台任务并验证。重复运行安全，已有微信绑定会保留；重新扫码加 `-Rebind`。
+
+### 方式二：WorkBuddy Skill 安装
 
 如果你使用 WorkBuddy，可以直接安装这个 Skill：
 
 1. 下载本仓库的 ZIP 或克隆
 2. 在 WorkBuddy 中：技能 -> 从文件夹安装 -> 选择解压后的目录
 3. 在对话中说"帮我安装 cc-connect 连接微信"
-
-### 方式二：手动安装
-
-按照 `SKILL.md` 中的步骤操作，或参考下面的核心流程：
-
-```powershell
-# 1. 下载 cc-connect（运行 scripts/download_cc_connect.py）
-python scripts/download_cc_connect.py
-
-# 2. 解压到 C:\Program Files\cc-connect
-
-# 3. 初始化配置
-cc-connect  # 首次运行创建默认配置
-
-# 4. 微信扫码授权
-cc-connect weixin setup
-
-# 5. 修改 config.toml（设置 work_dir 和 allow_from）
-
-# 6. 服务化（推荐，RDP 环境必备）
-# 以管理员运行 scripts/setup_ccconnect_service.ps1
-```
 
 ## 省额度 / 长报告交付（日常使用必读）
 
@@ -72,7 +64,8 @@ cc-connect weixin setup
 cc-connect-wechat/
 ├── SKILL.md                          # 完整安装指南 + 运行期概览
 ├── scripts/
-│   ├── install_all.ps1               # 一键安装脚本
+│   ├── install_wechat_assistant.ps1   # 推荐：全自动安装 + Key 隐藏输入 + 二维码 PNG + daemon
+│   ├── install_all.ps1               # 旧版 NSSM 安装脚本（需预装 Claude、手动填 Key）
 │   ├── setup_ccconnect_service.ps1   # NSSM 服务化脚本
 │   ├── download_cc_connect.py        # 下载脚本（自动获取最新版本）
 │   └── publish_report.py             # MD → GitHub Pages HTML，输出公网链接
