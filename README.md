@@ -10,7 +10,7 @@
 
 - **微信对话 AI** — 用个人微信直接跟 Claude Code 对话，支持代码编写、文件操作、命令执行
 - **后台服务化** — 注册为 Windows 服务，开机自启、RDP 断连不停、崩溃自动重启
-- **一键安装** — 自动装 Node.js、Claude Code、CC Switch、DeepSeek、cc-connect，二维码 PNG 自动打开，仅需人工扫码
+- **一键安装** — 自动装 Node.js、Claude Code、DeepSeek、cc-connect，无需 CC Switch，二维码 PNG 自动打开，仅需人工扫码
 - **安全录入 Key** — DeepSeek Key 通过隐藏输入或环境变量传入，绝不硬编码、不打印
 - **后台服务化** — cc-connect 自带 daemon（Windows Task Scheduler），开机自启、RDP 断连不停
 - **省额度最佳实践** — 个人微信 ilink 出站额度有限，长报告改为「本地 Markdown → GitHub Pages 链接 → 微信只发 1 条 ≤200 字摘要」，报告完整度不打折
@@ -79,13 +79,13 @@ cc-connect-wechat/
 
 ## 常见问题
 
-### RDP 远程桌面下 CC Switch 界面打不开
+### 如何更换 AI 模型 / 服务商？
 
-设置环境变量 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--disable-gpu`：
+一键脚本不安装 CC Switch，改模型有两种方式：
+1. 重新运行安装脚本并指定 `-Model <模型名>`（只改 Claude Code 配置）
+2. 直接编辑 `~/.claude/settings.json` 里的 `env.ANTHROPIC_*` 字段
 
-```powershell
-[Environment]::SetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disable-gpu", "User")
-```
+改完执行 `cc-connect daemon restart` 生效。
 
 ### cc-connect 服务启动后立即暂停（Paused）
 
@@ -100,8 +100,7 @@ cc-connect-wechat/
 ## 致谢
 
 - [cc-connect](https://github.com/chenhg5/cc-connect) — AI 编程工具消息平台连接器
-- [CC Switch](https://github.com/farion1231/cc-switch) — AI 编程工具统一管理平台
-- [NSSM](https://github.com/fightroad/nssm) — Non-Sucking Service Manager
+- [NSSM](https://github.com/fightroad/nssm) — Non-Sucking Service Manager（旧版方案）
 
 ## License
 
