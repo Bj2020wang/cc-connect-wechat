@@ -37,7 +37,13 @@ type = "claudecode"   # "claudecode", "codex", "cursor", "gemini", "qoder", "ope
 [projects.agent.options]
 # REQUIRED: Change to a real Windows directory (use double backslashes)
 work_dir = "C:\\Users\\YOUR_USERNAME"
-mode = "default"
+# Permission mode for unattended operation:
+#   "yolo"    = auto-approve all tools (RECOMMENDED for single-user always-on box;
+#               required so cron jobs don't stall waiting for manual approval)
+#   "default" = ask for approval on each tool (WILL STALL unattended cron jobs!)
+# Also set ~/.claude/settings.json -> permissions.defaultMode = "bypassPermissions"
+# with a deny list for dangerous commands. See quota_and_sessions.md section 8.
+mode = "yolo"
 # model = "claude-sonnet-4-20250514"  # Optional: override default model
 
 # --- WeChat (个人微信) Platform ---
@@ -86,7 +92,7 @@ admin_from = "YOUR_WECHAT_ID@im.wechat"
 #
 # [projects.agent.options]
 # work_dir = "C:\\Users\\YOUR_USERNAME\\workspaces\\user2"
-# mode = "default"
+# mode = "yolo"
 #
 # [[projects.platforms]]
 # type = "weixin"
