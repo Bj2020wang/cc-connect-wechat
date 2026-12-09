@@ -175,12 +175,12 @@ credentials. If not using Feishu, this causes error spam.
 2. Send any message from WeChat to the bot
 3. Check logs for the `user=` field:
    ```
-   level=INFO msg="message received" platform=weixin user=o9cq80zbAa1UBQnqzETsDdGeVd6E@im.wechat
+   level=INFO msg="message received" platform=weixin user=o9cqXXXXXXXXXXXXXXXXXXXXXXX@im.wechat
    ```
 4. Use that value in config.toml:
    ```toml
-   allow_from = "o9cq80zbAa1UBQnqzETsDdGeVd6E@im.wechat"
-   admin_from = "o9cq80zbAa1UBQnqzETsDdGeVd6E@im.wechat"
+   allow_from = "o9cqXXXXXXXXXXXXXXXXXXXXXXX@im.wechat"
+   admin_from = "o9cqXXXXXXXXXXXXXXXXXXXXXXX@im.wechat"
    ```
 
 ---
@@ -336,3 +336,70 @@ link, otherwise GitHub returns 404. See `scripts/publish_report.py` for a workin
 
 **Fix:** Do NOT attempt workarounds. Use NSSM directly:
 `& "C:\Program Files\nssm\nssm.exe" status|start|stop|restart cc-connect`.
+
+## New One-Click Installer: QR PNG Does Not Open
+
+**Symptom:** `install_wechat_assistant.ps1` prints "QR image was not generated" or the
+PNG does not open automatically.
+
+**Fix:** The image is saved to `%USERPROFILE%\Desktop\wechat-qr.png`. Open it manually.
+If it was never created, run the binding command directly:
+
+```powershell
+cc-connect weixin setup --qr-image "$env:USERPROFILE\Desktop\wechat-qr.png" --set-allow-from-empty
+```
+
+QR codes expire in ~5 minutes. Re-run the installer with `-Rebind` if it expired.
+
+## New One-Click Installer: Node Installed but `node` Not Found
+
+**Symptom:** The MSI/winget step succeeds, but the script says Node.js is still missing.
+
+**Cause:** The current process has a stale PATH.
+
+**Fix:** Close the PowerShell window and re-run the installer. The script refreshes
+PATH on each run; a new process picks up the updated environment.
+
+## New One-Click Installer: DeepSeek 401 / Model Not Found
+
+**Symptom:** WeChat replies with an authentication error or "model not found".
+
+**Fix:** Check `~/.claude/settings.json`:
+- `ANTHROPIC_BASE_URL` must be `https://api.deepseek.com/anthropic` (no `/v1`)
+- `ANTHROPIC_AUTH_TOKEN` must be a valid DeepSeek key
+- Model defaults to `deepseek-v4-flash`; pass `-Model <exact-model-id>` if your account
+  uses a different identifier
+- Re-run the installer to replace the key; it prompts with hidden input
+
+## New One-Click Installer: CC Switch Provider Sync Skipped
+
+**Symptom:** Warning says Python not found, database missing, or schema mismatch.
+
+**Impact:** None — DeepSeek is already active in Claude Code via `settings.json`.
+CC Switch is still installed and can be used manually later.
+
+**Fix (optional):** Install Python 3 and re-run the installer to sync the provider into
+CC Switch's SQLite database. The script backs up the database before writing.
+
+## New One-Click Installer: UAC Does Not Appear
+
+**Symptom:** Running from WorkBuddy's built-in terminal does nothing.
+
+**Cause:** The built-in shell cannot display the UAC prompt triggered by self-elevation.
+
+**Fix:** Open a normal Administrator PowerShell window from the Start menu and run the
+script there. Do not run it from an IDE-integrated terminal.
+
+## New One-Click Installer: Daemon Status Is Failed
+
+**Symptom:** `cc-connect daemon install` succeeds but status is Failed.
+
+**Fix:** Inspect logs and restart:
+
+```powershell
+cc-connect daemon logs -n 80
+cc-connect daemon restart --force
+```
+
+Make sure `config.toml` has a non-empty WeChat token and that `claude --version` works
+in a normal terminal. The daemon uses Windows Task Scheduler, not NSSM.
